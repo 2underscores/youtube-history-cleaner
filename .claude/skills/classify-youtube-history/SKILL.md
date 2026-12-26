@@ -10,31 +10,35 @@ Classify `scraped-data/history.json` into `scraped-data/history-classified.json`
 
 ## User Profile & Categories
 
-THIS IS CURRENTLY THE DEFAULT PROFILE AND CATEGORIES. If this is still the default profile and categories, let the user know they have not customised the user profile or categories at all, give them the below profile and categories and ask them if they would like to adjust it before continuing.
+This profile is customised — do not ask the user to adjust it.
 
-The user is an AI/SWE manager. Keep anything tech, AI, software, academic, economics, or science. Delete entertainment, gaming, sports, movie/TV clips, etc.
+The user is an AI/SWE manager who wants their YouTube feed to be **AI/tech educational content only**. Be strict: if a video isn't clearly educational AI, software, math/CS, computing, or economics content, delete it.
 
 Use exactly these strings for `"category"`:
 
 **Keep (`delete: false`):**
-- `Technology - AI`
-- `Technology - Software`
-- `Technology - Other`
-- `Science - Engineering/Math`
-- `Science - Nature`
-- `Science - Economics/Finance`
-- `Science - Other`
+- `Technology - AI` — AI/ML explainers, lectures, conference talks, AI industry analysis, Claude/agents/LLM tooling
+- `Technology - Software` — software engineering, languages, tools, long-form dev talks/interviews
+- `Technology - Other` — computing hardware/chips (Nvidia, GPUs, CPUs), cybersecurity, substantive tech-company business stories
+- `Science - Math/CS` — maths, CS theory, statistics, probability (3Blue1Brown, Numberphile, Terence Tao, PageRank, entropy)
+- `Science - Economics/Finance` — proper economics / markets explainers (not meme Shorts)
+- `Science - Other` — general science explainers (physics, biology, space science) that aren't engineering builds
 
 **Delete (`delete: true`):**
-- `News/Current Affairs`
+- `Engineering/Military/Vehicles` — physical/mechanical engineering, aviation, jet/rocket engines, fighters, helicopters, ships/submarines, hovercraft, tanks/weapons, cars/bikes, maker builds (Integza, I Did a Thing, RC builds), robot fights, "Nuclear Engineer Reacts", "Insane Engineering of…"
+- `History/Geopolitics` — history, wars, politics, geopolitics interviews (Sarah Paine, Ada Palmer, etc.)
+- `News/Current Affairs` — news, gossip, corporate drama (e.g. CEO exit gossip)
+- `Shorts/Clips` — clip-farm Shorts even with tech hashtags (e.g. "Linus Torvalds 🤯 #linux" clips, CEO quote Shorts), finance/business meme Shorts, motivational clips
+- `Skits/Memes` — work skits, "POV" videos, "X be like", parody product launches
+- `Consumer Tech/Gadgets` — phone/laptop/gadget reviews and hype (MKBHD, iPhone, product unboxings)
 - `Gaming`
-- `Entertainment - Movies/TV`
-- `Entertainment - Sports`
-- `Entertainment - Other`
+- `Entertainment - Movies/TV` — movie/TV clips, scene breakdowns, franchise video essays
+- `Entertainment - Sports` — F1, sports highlights, athletes
+- `Entertainment - Other` — viral videos, comedy, music, stunts, vlogs, animals, how-to for unrelated hobbies
 - `Food/Cooking`
 
-**Ambiguous — use judgment (`delete` depends on content):**
-- `Unknown` — delete if unclear
+**Ambiguous — use judgment:**
+- `Unknown` — delete if unclear (including bare URLs with no title)
 
 ## Workflow
 
@@ -102,6 +106,18 @@ uv run reconcile_history.py
 ```
 
 This prints a summary table: per-category and per-month breakdown of delete vs. keep counts.
+
+---
+
+## Running fetch and delete (`main.py`)
+
+`uv run main.py` (fetch) and `uv run main.py --delete` can take many minutes for large histories (deletes run at roughly 15–30 per minute). **Always** run them with the Bash tool's `run_in_background: true` — never in the foreground and never wrapped in a loop that captures output.
+
+- Every run writes a live log to `scraped-data/logs/<fetch|delete>-<timestamp>.log`, and `scraped-data/logs/latest.log` points at the current one.
+- After launching, tell the user the log path and that they can watch it with `tail -f scraped-data/logs/latest.log`.
+- When the user asks for progress/ETA, read the last lines of `scraped-data/logs/latest.log` — each delete line shows `[i/N]` and an ETA.
+- If the log stops advancing for more than ~2 minutes, report that rather than waiting silently.
+- One `--delete` run removes every watch entry of each marked video (repeat watches included), so a single pass is normally enough.
 
 ---
 

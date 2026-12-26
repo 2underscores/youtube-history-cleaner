@@ -19,6 +19,54 @@ BATCHEXECUTE_PATH = "/_/FootprintsMyactivityUi/data/batchexecute"
 RPC_ID = "y3VFHd"
 DELETE_RPC_ID = "TmdDAd"
 PAGE_SIZE = 100
+REQUEST_TIMEOUT = 30  # seconds; without this a stalled Google connection hangs forever
+MAX_RETRIES = 3
+LOG_DIR = OUTPUT_DIR / "logs"
+
+
+class Tee:
+    """Mirror stdout to a log file, flushing every write so progress can be tailed live."""
+
+    def __init__(self, *streams):
+        self.streams = streams
+
+    def write(self, data):
+        for s in self.streams:
+            s.write(data)
+            s.flush()
+
+    def flush(self):
+        for s in self.streams:
+            s.flush()
+
+
+def start_log(mode):
+    """Send all output to scraped-data/logs/<mode>-<timestamp>.log and point latest.log at it."""
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    log_path = LOG_DIR / f"{mode}-{stamp}.log"
+    log_file = open(log_path, "w", encoding="utf-8")
+    sys.stdout = Tee(sys.__stdout__, log_file)
+    sys.stderr = Tee(sys.__stderr__, log_file)
+    latest = LOG_DIR / "latest.log"
+    if latest.is_symlink() or latest.exists():
+        latest.unlink()
+    latest.symlink_to(log_path.name)
+    print(f"Logging to {log_path}  (tail -f {latest})\n")
+
+
+def post_with_retry(session, url, **kwargs):
+    """POST with a timeout, retrying on timeouts/connection errors."""
+    for attempt in range(1, MAX_RETRIES + 1):
+        try:
+            resp = session.post(url, timeout=REQUEST_TIMEOUT, **kwargs)
+            resp.raise_for_status()
+            return resp
+        except (requests.Timeout, requests.ConnectionError) as e:
+            if attempt == MAX_RETRIES:
+                raise
+            print(f"(retry {attempt}/{MAX_RETRIES - 1} after {type(e).__name__})", end=" ", flush=True)
+            time.sleep(2 * attempt)
 
 
 def get_google_session():
@@ -75,8 +123,7 @@ def fetch_history_page(session, config, continuation_token=None):
     }
     data = {"f.req": freq, "at": config.get("xsrf", "")}
 
-    resp = session.post(BASE_URL + BATCHEXECUTE_PATH, params=params, data=data)
-    resp.raise_for_status()
+    resp = post_with_retry(session, BASE_URL + BATCHEXECUTE_PATH, params=params, data=data)
     return resp.text
 
 
@@ -210,8 +257,7 @@ def delete_video(session, config, activity_id, reqid=346290):
     }
     data = {"f.req": freq, "at": config.get("xsrf", "")}
 
-    resp = session.post(BASE_URL + BATCHEXECUTE_PATH, params=params, data=data)
-    resp.raise_for_status()
+    resp = post_with_retry(session, BASE_URL + BATCHEXECUTE_PATH, params=params, data=data)
     return resp.status_code == 200
 
 
@@ -235,18 +281,13 @@ def delete_marked_videos(session, config):
     print("Fetching current history to get activity IDs...")
     all_videos = fetch_all_history(session, config)
 
-    # Deduplicate by video_id (keep most recent)
-    seen = set()
-    unique = []
-    for v in all_videos:
-        if v["video_id"] not in seen:
-            seen.add(v["video_id"])
-            unique.append(v)
+    # Every watch entry of a marked video (not just the most recent), so repeat
+    # watches are removed in a single run.
+    targets = [v for v in all_videos if v["video_id"] in to_delete and v.get("activity_id")]
+    found_ids = {v["video_id"] for v in targets}
+    missing = to_delete - found_ids
 
-    targets = [v for v in unique if v["video_id"] in to_delete and v.get("activity_id")]
-    missing = to_delete - {v["video_id"] for v in targets}
-
-    print(f"Found {len(targets)} matching videos with activity IDs")
+    print(f"Found {len(targets)} watch entries across {len(found_ids)} marked videos")
     if missing:
         print(f"  {len(missing)} videos not found in current history (already deleted or unavailable)")
 
@@ -254,23 +295,29 @@ def delete_marked_videos(session, config):
         print("Nothing to delete.")
         return
 
-    print(f"\nDeleting {len(targets)} videos...")
+    print(f"\nDeleting {len(targets)} watch entries...")
     deleted = 0
+    failed = 0
+    start = time.time()
     for i, v in enumerate(targets, 1):
         print(f"  [{i}/{len(targets)}] {v['title'][:60]}", end=" ... ", flush=True)
         try:
             delete_video(session, config, v["activity_id"], reqid=346290 + i * 100)
-            print("deleted")
             deleted += 1
+            rate = i / (time.time() - start)
+            eta_min = (len(targets) - i) / rate / 60 if rate else 0
+            print(f"deleted  (ETA {eta_min:.1f} min)")
         except Exception as e:
+            failed += 1
             print(f"FAILED: {e}")
         time.sleep(0.3)  # polite rate limit
 
-    print(f"\nDone. Deleted {deleted}/{len(targets)} videos.")
+    print(f"\nDone. Deleted {deleted}/{len(targets)} watch entries ({failed} failed) in {(time.time() - start) / 60:.1f} min.")
 
 
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "fetch"
+    start_log("delete" if mode == "--delete" else "fetch")
 
     if mode == "--delete":
         print("YouTube Watch History Deleter\n")
@@ -278,7 +325,7 @@ def main():
         session = get_google_session()
 
         print("2. Loading myactivity page for session config...")
-        resp = session.get(BASE_URL + "/product/youtube")
+        resp = session.get(BASE_URL + "/product/youtube", timeout=REQUEST_TIMEOUT)
         resp.raise_for_status()
         config = extract_page_config(resp.text)
 
@@ -296,7 +343,7 @@ def main():
         session = get_google_session()
 
         print("2. Loading myactivity page for session config...")
-        resp = session.get(BASE_URL + "/product/youtube")
+        resp = session.get(BASE_URL + "/product/youtube", timeout=REQUEST_TIMEOUT)
         resp.raise_for_status()
         config = extract_page_config(resp.text)
 

@@ -25,5 +25,6 @@ Then tell the user where they are and ask if they want to continue.
 ### Important notes
 
 - Chrome must be open and signed into Google for fetch and delete steps
+- **Always run `uv run main.py` and `uv run main.py --delete` as background tasks** (Bash `run_in_background: true`). They log live to `scraped-data/logs/latest.log` — give the user that path, and read its tail when they ask for progress/ETA
 - Deletion is permanent — always offer the reconciliation report (Step 3) before Step 4
 - The classify skill can be customised: `.claude/skills/classify-youtube-history/SKILL.md` has the user profile and categories

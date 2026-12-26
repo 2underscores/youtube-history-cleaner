@@ -62,7 +62,7 @@ Prints a breakdown of videos by category and month — keep vs. delete counts �
 uv run main.py --delete
 ```
 
-Fetches fresh activity IDs from Google, matches them against `history-classified.json`, and deletes everything marked `delete: true`. Prints each deletion as it goes.
+Fetches fresh activity IDs from Google, matches them against `history-classified.json`, and deletes every watch entry (including repeat watches) of each video marked `delete: true`. Prints each deletion with an ETA, and logs live to `scraped-data/logs/latest.log` (`tail -f` it to monitor). Requests time out after 30s and retry, so a stalled connection can't hang the run.
 
 ### Step 4 — Enjoy
 
